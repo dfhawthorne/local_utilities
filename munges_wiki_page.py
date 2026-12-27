@@ -169,6 +169,51 @@ def add_doc_section(soup, title, url, doc_dict, style=None):
     div_tag.insert(1, doc_list)
     return div_tag
 
+def consolidate_references(ref_list):
+    """Merge matching manuals and sections, keeping distinct links in each."""
+    seen = {}
+    for entry in ref_list.find_all(['div', 'li'], recursive=False):
+        # Manuals may wrap a heading and list in a div, or nest the list in a li.
+        heading = entry.find('li', recursive=False) if entry.name == 'div' else entry
+        if heading is None:
+            continue
+        link = heading.find('a', recursive=False)
+        children = entry.find('ul', recursive=False)
+        # Preserve custom notes or additional lists outside the heading too.
+        if entry is not heading and any(
+                item is not heading and item is not children and str(item).strip()
+                for item in entry.contents):
+            continue
+        if link is not None:
+            # Leave custom entries with additional links or notes intact.
+            if any(item is not link and item is not children and str(item).strip()
+                   for item in heading.contents):
+                continue
+            key = (link.get('href'), link.get_text(strip=True))
+        elif heading.find() is None and heading.string is not None:
+            key = (None, heading.string.strip())
+        else:
+            continue
+
+        if key not in seen:
+            seen[key] = entry
+            continue
+
+        previous = seen[key].find('ul', recursive=False)
+        if children is not None:
+            if previous is None:
+                seen[key].append(children)
+            else:
+                for child in list(children.contents):
+                    previous.append(child)
+        entry.decompose()
+
+    for entry in seen.values():
+        children = entry.find('ul', recursive=False)
+        if children is not None:
+            consolidate_references(children)
+
+
 def add_doc_manual(soup, title, url):
     """
     Adds a new document to the list of references
@@ -522,6 +567,9 @@ if len(unix_cmd_urls) > 0:
         style=mono_style
     )
     ref_doc_tag.insert(1, ref_doc_list)
+
+if ref_list_tag is not None:
+    consolidate_references(ref_list_tag)
 
 print(soup.prettify())
 
